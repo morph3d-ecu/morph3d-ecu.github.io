@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://morph3d-ecu.github.io/sitemap.xml
