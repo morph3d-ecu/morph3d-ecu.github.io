@@ -1,86 +1,111 @@
-// Morphy imprimiéndose: modelo 3D cortado en capas; la boquilla traza el contorno real de cada una y luego su relleno.
-(async () => {
-  const caja = document.querySelector('.trans'); if (!caja) return;
-  const nuevo = (z) => { const c = document.createElement('canvas'); c.style.zIndex = z; return c; };
-  const cf = nuevo(1), cg = nuevo(2), cs = nuevo(3), gl = cg.getContext('webgl', { alpha: true, antialias: true, premultipliedAlpha: true });
-  if (!gl) return;
-  const r = await fetch(new URL('assets/morphy.bin', document.currentScript?.src || document.baseURI)); if (!r.ok) return;
-  const buf = await r.arrayBuffer(), nj = new DataView(buf).getUint32(0, true), M = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, nj)));
-  let o = 4 + nj; const trozo = (n) => { const a = new Uint8Array(buf, o, n); o += n; return a; };
-  const bufer = (t, d) => { const b = gl.createBuffer(); gl.bindBuffer(t, b); gl.bufferData(t, d, gl.STATIC_DRAW); return b; };
-  const A = gl.ARRAY_BUFFER, X = gl.ELEMENT_ARRAY_BUFFER;
+// Morphy imprimiéndose en una impresora de cama móvil (proporciones de la A1), toda en 3D sólido.
+window.montarImpresora = (caja, buf, { estilo = 'solida', ams = false, siempre = false, malla = true } = {}) => {
+  const cv = document.createElement('canvas'), gl = cv.getContext('webgl', { alpha: true, antialias: true }); if (!gl) return;
+  const nj = new DataView(buf).getUint32(0, true), M = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, nj))); let o = 4 + nj;
+  const trozo = n => { const a = new Uint8Array(buf, o, n); o += n; return a; }, A = gl.ARRAY_BUFFER, X = gl.ELEMENT_ARRAY_BUFFER;
+  const bufer = (t, d, u) => { const b = gl.createBuffer(); gl.bindBuffer(t, b); gl.bufferData(t, d, u || gl.STATIC_DRAW); return b; };
   const bv = bufer(A, trozo(M.nv * 12)), bg = bufer(A, trozo(M.gv * 8)), bi = bufer(X, trozo(M.ni * 2)), bgf = bufer(X, trozo(M.gf * 2)), bge = bufer(X, trozo(M.ge * 2));
-  const programa = (v, f) => { const p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(h)); gl.attachShader(p, h); } gl.bindAttribLocation(p, 0, 'p'); gl.bindAttribLocation(p, 1, 'n'); gl.linkProgram(p); const u = {}; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const n = gl.getActiveUniform(p, i).name; u[n] = gl.getUniformLocation(p, n); } return { p, u }; };
-  const VS = `attribute vec4 p;attribute vec3 n;uniform vec4 g;uniform vec4 e;uniform float E;varying vec3 w,N;varying float c;
-    void main(){w=p.xyz/E;N=n;c=p.w;float x=w.x*g.x-w.y*g.y,y=w.x*g.y+w.y*g.x;gl_Position=vec4(x*e.x,(w.z*g.z+y*g.w-e.z)*e.y,(y*g.z-w.z*g.w)/90.,1.);}`;
-  const solido = programa(VS, `precision highp float;varying vec3 w,N;varying float c;uniform vec4 g;uniform float h,lh,k,liso,paso,sg;
-    void main(){if(w.z>h)discard;
-      if(dot(N,vec3(-g.y*g.z,-g.x*g.z,g.w))<0.&&!gl_FrontFacing||!gl_FrontFacing){vec3 q=w+vec3(-g.y*g.z,-g.x*g.z,g.w)*(h-w.z)/g.w;
-        float a=abs(fract((q.x+sg*q.y)*.7071/paso+.5)-.5)*paso,b=abs(fract((q.x-sg*q.y)*.7071/paso+.5)-.5)*paso;
-        float t=max(1.-smoothstep(.2,.32,a),.5*(1.-smoothstep(.2,.32,b)));gl_FragColor=vec4(mix(vec3(.985,.985,.975),vec3(.42,.42,.4),t),1.);return;}
-      vec3 n=normalize(N);float l=.5+.5*dot(n,normalize(vec3(-.45,-.6,.75))),s=pow(max(0.,dot(n,normalize(vec3(-.3,-.75,.75)))),18.);
-      vec3 b=c<.5?vec3(.95,.95,.935):c<1.5?vec3(.15,.15,.143):vec3(1.);vec3 f=b*mix(.58,1.,l)+(c>.5&&c<1.5?.13:.02)*s+(c>.5&&c<1.5?.05:0.)*l;
-      float d=fract(w.z/lh),edad=k-floor(w.z/lh),m=liso*(.32+.68*exp(-edad/5.))*(1.-n.z*n.z);
-      f*=1.-m*.34*smoothstep(.62,1.,d);f+=m*.07*smoothstep(.5,.15,abs(d-.35));gl_FragColor=vec4(f,1.);}`);
-  const alambre = programa(VS, `precision highp float;varying vec3 w,N;varying float c;uniform float h,a;void main(){if(w.z<h)discard;gl_FragColor=vec4(.137,.137,.129,1.)*a*smoothstep(0.,7.,w.z-h);}`);
+  const programa = (v, f, at) => { const p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]]) { const h = gl.createShader(t); gl.shaderSource(h, 'precision highp float;' + s); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(h)); gl.attachShader(p, h); } at.forEach((n, i) => gl.bindAttribLocation(p, i, n)); gl.linkProgram(p); const u = {}; for (let i = 0; i < gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i++) { const n = gl.getActiveUniform(p, i).name; u[n] = gl.getUniformLocation(p, n); } return { p, u, n: at.length }; };
+  // g = giro (cos, sen) e inclinación (cos, sen); e = escala y centro; m = desplazamiento del grupo
+  const CAM = `uniform vec4 g;uniform vec4 e;uniform vec3 m;vec4 cam(vec3 w){w+=m;float x=w.x*g.x-w.y*g.y,y=w.x*g.y+w.y*g.x;return vec4((x-e.w)*e.x,(w.z*g.z+y*g.w-e.z)*e.y,(y*g.z-w.z*g.w)/130.,1.);}`;
+  const VS = CAM + `attribute vec4 p;attribute vec3 n;uniform float E;varying vec3 w,N;varying float c;void main(){w=p.xyz/E;N=n;c=p.w;gl_Position=cam(w);}`;
+  const solido = programa(VS, `varying vec3 w,N;varying float c;uniform vec4 g;uniform float h,lh,k,liso,paso,sg;
+    void main(){if(w.z>h)discard;if(!gl_FrontFacing){vec3 q=w+vec3(-g.y*g.z,-g.x*g.z,g.w)*(h-w.z)/g.w;float a=abs(fract((q.x+sg*q.y)*.7071/paso+.5)-.5)*paso,b=abs(fract((q.x-sg*q.y)*.7071/paso+.5)-.5)*paso;
+      float t=max(1.-smoothstep(.2,.34,a),.5*(1.-smoothstep(.2,.34,b)));gl_FragColor=vec4(mix(vec3(.985,.985,.975),vec3(.42,.42,.4),t),1.);return;}
+      vec3 n=normalize(N);float l=.5+.5*dot(n,normalize(vec3(-.45,-.6,.75))),s=pow(max(0.,dot(n,normalize(vec3(-.3,-.75,.75)))),18.),d1=step(.5,c)*step(c,1.5);
+      vec3 b=c<.5?vec3(.95,.95,.935):c<1.5?vec3(.15,.15,.143):vec3(1.);vec3 f=b*mix(.58,1.,l)+mix(.02,.13,d1)*s+d1*.05*l;
+      float d=fract(w.z/lh),m1=liso*(.32+.68*exp(-(k-floor(w.z/lh))/5.))*(1.-n.z*n.z);f*=1.-m1*.34*smoothstep(.62,1.,d);f+=m1*.07*smoothstep(.5,.15,abs(d-.35));gl_FragColor=vec4(f,1.);}`, ['p', 'n']);
+  const alambre = programa(VS, `varying vec3 w,N;varying float c;uniform float h,a;void main(){if(w.z<h)discard;gl_FragColor=vec4(.137,.137,.129,1.)*a*smoothstep(0.,7.,w.z-h);}`, ['p', 'n']);
+  const maquina = programa(CAM + `attribute vec3 p,n,s;attribute float c;uniform vec3 k;uniform vec2 px;uniform float bor;varying vec3 N;varying float C;void main(){N=n;C=c;gl_Position=cam(p*k);if(bor>0.){vec3 q=s;float x=q.x*g.x-q.y*g.y,y=q.x*g.y+q.y*g.x;vec2 v=vec2(x,q.z*g.z+y*g.w);gl_Position.xy+=v/max(.35,length(v))*px*bor;gl_Position.z+=.002;}}`,
+    `varying vec3 N;varying float C;uniform float bor,lin;void main(){if(bor>0.){gl_FragColor=vec4(.137,.137,.129,1.);return;}vec3 n=normalize(N);float l=.5+.5*dot(n,normalize(vec3(-.5,-.62,.7))),s=pow(max(0.,dot(n,normalize(vec3(-.35,-.6,.8)))),30.);
+      if(lin>1.5){vec3 b=C<.3?vec3(.16):C<.5?vec3(.8):vec3(.985,.985,.975);gl_FragColor=vec4(b*mix(.86,1.,smoothstep(.3,.95,l)),1.);return;}
+      vec3 b=vec3(C,C,C*.99);float t=mix(.56,1.03,l);gl_FragColor=vec4(b*t+(C<.4?.07*l:0.)+s*(C<.4?.1:.05),1.);}`, ['p', 'n', 's', 'c']);
+  const cinta = programa(CAM + `attribute vec3 p,t;attribute vec3 d;uniform vec2 px;uniform float an,bz;varying float v,l,c;void main(){v=d.x;l=d.y;c=d.z;gl_Position=cam(p);float x=t.x*g.x-t.y*g.y,y=t.x*g.y+t.y*g.x;vec2 q=vec2(x,t.z*g.z+y*g.w);q/=max(1e-4,length(q));gl_Position.xy+=vec2(-q.y,q.x)*v*an*px;gl_Position.z-=bz;}`,
+    `varying float v,l,c;uniform float a,b,k;void main(){if(l<a||l>b)discard;float z=sqrt(max(0.,1.-v*v)),i=.55+.45*z+.12*v;vec3 q=c<.5?vec3(.95,.95,.935):c<1.5?vec3(.17,.17,.162):c<2.5?vec3(.5,.5,.48):vec3(.13);gl_FragColor=vec4(q*mix(.62,1.04,i)*k+(c>.5&&c<1.5?.1*z*z*z:0.),1.);}`, ['p', 't', 'd']);
 
-  // Recorrido: contorno, relleno y saltos, con la longitud real de cada tramo.
-  const lh = M.alto / M.N, tramos = []; let pos = null, T = 0;
-  const pone = (k, tipo, pts, col, vel) => { const s = [0]; for (let i = 2; i < pts.length; i += 2) s.push(s[s.length - 1] + Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1])); const L = s[s.length - 1], dur = L / vel; tramos.push({ k, tipo, pts, col, s, L, a: T, b: T += dur }); pos = pts.slice(-2); };
-  const inicio = [];
-  M.capas.forEach((islas, k) => { inicio.push(T); for (const [c, col, rel] of islas) { const p = c.map(v => v / 20); if (pos) pone(k, 0, [...pos, p[0], p[1]], '', 260); pone(k, 1, p, col, 92); for (const q of rel) { const z = q.map(v => v / 20); pone(k, 0, [...pos, z[0], z[1]], '', 320); pone(k, 2, z, '', 250); } } });
-  const FIN = T, META = FIN + 3, ESPERA = 9, RITMO = 1.7, quieto = matchMedia('(prefers-reduced-motion:reduce)').matches;
-  let t = inicio[8], giro = -.42, marcha = !quieto, visible = true, antes = 0, sucio = true;
-  const TI = .4, cb = Math.cos(TI), sb = Math.sin(TI), AN = 66, AL = 80, BASE = -13.4; let W, H, D, S;
-  const mide = () => { D = Math.min(2, devicePixelRatio || 1); W = caja.clientWidth; H = W * AL / AN; S = W / AN; for (const c of [cf, cg, cs]) { c.width = W * D; c.height = H * D; } gl.viewport(0, 0, cg.width, cg.height); sucio = true; };
-  const P = (x, y, z) => { const c = Math.cos(giro), s = Math.sin(giro); return [(x * c - y * s + AN / 2) * S, H - (z * cb + (x * s + y * c) * sb - BASE) * S]; };
-  const ctx = [cf, cs].map(c => c.getContext('2d')), INK = '#232321', PAP = '#f0f0ee';
-  const linea = (g, ps, cierra) => { g.beginPath(); ps.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](...P(...p))); if (cierra) g.closePath(); };
-  const viga = (g, a, b, an) => { linea(g, [a, b]); g.lineCap = 'butt'; g.strokeStyle = INK; g.lineWidth = an * S + 2.6; g.stroke(); g.strokeStyle = PAP; g.lineWidth = an * S; g.stroke(); };
-  const punto = (q, d) => { let i = 1; while (i < q.s.length - 1 && q.s[i] < d) i++; const u = q.s[i] > q.s[i - 1] ? (d - q.s[i - 1]) / (q.s[i] - q.s[i - 1]) : 1, j = i * 2; return [i, q.pts[j - 2] + (q.pts[j] - q.pts[j - 2]) * u, q.pts[j - 1] + (q.pts[j + 1] - q.pts[j - 1]) * u]; };
-  // Cordón de plástico a lo largo del contorno, del color que tiene la pieza en ese punto.
-  const cordon = (g, q, d, z, an) => { const [n, fx, fy] = punto(q, d); for (const paso of [0, 1]) { let i = 0; while (i < n) { const c = q.col[i], ps = [[q.pts[i * 2], q.pts[i * 2 + 1], z]]; let j = i + 1; while (j < n && q.col[j - 1 + 0] === c) { ps.push([q.pts[j * 2], q.pts[j * 2 + 1], z]); j++; } ps.push(j >= n ? [fx, fy, z] : [q.pts[j * 2], q.pts[j * 2 + 1], z]); linea(g, ps); g.lineCap = g.lineJoin = 'round'; g.lineWidth = an + (paso ? 0 : 1.6); g.strokeStyle = c === '1' ? (paso ? '#30302d' : '#0f0f0e') : (paso ? '#ecece8' : '#a3a39e'); g.stroke(); i = j; } } };
+  // ---- Piezas de la máquina: prismas de esquinas redondeadas y cantos biselados
+  const grupos = {}, caras = (g, P, Nn, Sm, c, ix) => { const G = grupos[g] ||= { v: [], i: [] }, b = G.v.length / 10; P.forEach((p, i) => G.v.push(...p, ...Nn[i], ...Sm[i], c)); G.i.push(...ix.map(i => i + b)); };
+  const uni = v => { const l = Math.hypot(...v) || 1; return v.map(x => x / l); };
+  const EJES = { z: (a, b, c) => [a, b, c], y: (a, b, c) => [a, c, b], x: (a, b, c) => [c, a, b] };
+  // prisma(grupo, centro, medidas [x,y,z], radio, eje, tono, bisel, giroX)
+  const prisma = (g, C, T, r, eje, tono, bis = .3, rx = 0) => {
+    const [a, b, L] = eje === 'z' ? [T[0], T[1], T[2]] : eje === 'y' ? [T[0], T[2], T[1]] : [T[1], T[2], T[0]], per = [], q = 7; r = Math.min(r, a / 2, b / 2); bis = Math.min(bis, L / 3, r > 0 ? r : bis);
+    for (const [sx, sy, f] of [[1, 1, 0], [-1, 1, 1], [-1, -1, 2], [1, -1, 3]]) for (let i = 0; i <= q; i++) { const w = (f + i / q) * Math.PI / 2; per.push([sx * (a / 2 - r) + r * Math.cos(w), sy * (b / 2 - r) + r * Math.sin(w), Math.cos(w), Math.sin(w)]); }
+    const n = per.length, mano = eje === 'y' ? -1 : 1, E = EJES[eje], gx = ([x, y, z]) => [x, y * Math.cos(rx) - z * Math.sin(rx), y * Math.sin(rx) + z * Math.cos(rx)], sit = v => { const p = gx(E(...v)); return [p[0] + C[0], p[1] + C[1], p[2] + C[2]]; }, dir = v => gx(E(...v));
+    const an = (z, ins, nz, sz) => ({ p: per.map(u => sit([u[0] - u[2] * ins, u[1] - u[3] * ins, z])), n: per.map(u => dir(uni([u[2], u[3], nz]))), s: per.map(u => dir(uni([u[2], u[3], sz]))) });
+    const pon = (A1, B1) => { const ix = []; for (let i = 0; i < n; i++) { const j = (i + 1) % n, t = [i, j, n + j, i, n + j, n + i]; ix.push(...(mano > 0 ? t : t.reverse())); } caras(g, [...A1.p, ...B1.p], [...A1.n, ...B1.n], [...A1.s, ...B1.s], tono, ix); };
+    const z0 = -L / 2, z1 = L / 2; pon(an(z0, bis, -1, -1), an(z0 + bis, 0, -.0, -.6)); pon(an(z0 + bis, 0, 0, -.6), an(z1 - bis, 0, 0, .6)); pon(an(z1 - bis, 0, 0, .6), an(z1, bis, 1, 1));
+    for (const [z, d] of [[z0, -1], [z1, 1]]) { const P = [...per.map(u => sit([u[0] - u[2] * bis, u[1] - u[3] * bis, z])), sit([0, 0, z])], N = P.map(() => dir([0, 0, d])), s = [...per.map(u => dir(uni([u[2], u[3], d]))), dir([0, 0, d])], ix = []; for (let i = 0; i < n; i++) { const t = [n, i, (i + 1) % n]; ix.push(...((d * mano > 0) ? t : t.reverse())); } caras(g, P, N, s, tono, ix); }
+  };
+  const cil = (g, C, R, L, eje, tono, bis) => prisma(g, C, eje === 'z' ? [2 * R, 2 * R, L] : eje === 'y' ? [2 * R, L, 2 * R] : [L, 2 * R, 2 * R], R, eje, tono, bis);
+  const CL = .86, GR = .56, OS = .17, CX = 28.5, CY = 9.5, ZT = 64;
+  // Base, columnas y travesaño
+  prisma('fija', [0, -7, -6.3], [47, 41, 5.4], 4, 'z', CL, .9); prisma('fija', [0, -7, -9.3], [42, 36, 1.4], 3, 'z', OS); prisma('fija', [0, -7, -3.2], [17, 37, 1.6], 1, 'z', OS);
+  prisma('fija', [0, CY, -6.1], [2 * CX + 2, 7, 5.8], 1.5, 'x', GR);
+  for (const s of [-1, 1]) { prisma('fija', [s * CX, CY, -5.2], [7.6, 8.4, 9.4], 1.8, 'z', GR, .6); prisma('fija', [s * CX, CY, (ZT - 3.5) / 2], [6.6, 6.8, ZT - 3.5], 1.3, 'z', CL); prisma('fija', [s * CX, CY - 3.45, 29], [2.2, .5, 55], .2, 'z', OS, .1); prisma('fija', [s * CX, CY, ZT - 1.2], [7.2, 7.2, 5.2], 1.6, 'y', GR, .5); }
+  prisma('fija', [0, CY, ZT - .6], [2 * CX - 6, 5, 3.4], 1, 'x', CL);
+  // Pantalla
+  prisma('fija', [17.5, -26, -1.2], [14, 9.4, 1.3], 1.1, 'z', CL, .4, .62); prisma('fija', [17.5, -26.35, -.72], [12.6, 8, .5], .8, 'z', OS, .1, .62); prisma('fija', [15.4, -26.75, -.55], [4.4, 3, .35], .5, 'z', .9, .1, .62); prisma('fija', [20.3, -26.75, -.55], [3, 1, .35], .4, 'z', GR, .1, .62);
+  // Cama
+  prisma('cama', [0, 0, -1.75], [45, 33, 1.3], 1.6, 'z', GR, .3); prisma('cama', [0, 0, -.55], [47, 34, 1.1], 1.8, 'z', .2, .25); prisma('cama', [0, -17.5, -.55], [11, 2.6, 1.1], 1, 'z', .2, .25);
+  // Puente: viga, riel, motor y limpiador
+  prisma('puente', [0, CY - 5.6, 0], [2 * CX + 9, 3, 4.6], .7, 'x', CL); prisma('puente', [0, CY - 7.3, 0], [2 * CX - 4, .7, 1.7], .2, 'x', .7, .1); for (let x = -24; x <= 24; x += 6) cil('puente', [x, CY - 7.7, 0], .42, .3, 'y', OS, .05);
+  prisma('puente', [CX + 3.6, CY - 3.4, .3], [10.4, 10, 8.4], 1.5, 'x', CL, .6); cil('puente', [CX + 9, CY - 3.4, .8], 1.5, .7, 'x', OS, .1); prisma('puente', [-CX - 4.6, CY - 5.4, .4], [3, 4.6, 5.6], .9, 'x', GR); prisma('puente', [-CX - 4.4, CY - 5.8, -4.2], [1.4, 2.2, 5], .4, 'z', GR); prisma('puente', [-CX - 3, CY - 6.4, -7], [6, 5, 1.5], .6, 'z', GR);
+  // Cabezal: origen en la punta de la boquilla
+  prisma('cabeza', [0, .4, 8.4], [7.8, 6.2, 10.6], 1.5, 'y', CL, .7); prisma('cabeza', [0, .4, 2.7], [6.6, 5, 1.5], .9, 'z', OS); cil('cabeza', [0, .2, 1.6], 1.15, 1.2, 'z', .42, .3); cil('cabeza', [0, .2, .75], .55, 1.4, 'z', .62, .3); cil('cabeza', [0, -2.9, 8.6], 2.1, .5, 'y', OS, .15); cil('cabeza', [0, -3.2, 8.6], .75, .4, 'y', .75, .1); cil('cabeza', [-1.3, 1, 15.6], 1.25, 4.4, 'z', CL, .3); prisma('cabeza', [1.9, 1.4, 14.4], [2.6, 2.6, 1.8], .6, 'z', OS);
+  prisma('brazo', [0, .5, 0], [5.6, 1, 6.4], .8, 'y', GR, .01);
+  if (ams) { const x0 = 55, y0 = 4; prisma('fija', [x0, y0, -8.4], [24, 20, 3], 3, 'z', CL, .7); prisma('fija', [x0, y0 + 3, 19], [6.5, 7, 54], 1.8, 'z', CL, .6); prisma('fija', [x0, y0 + 3, 47], [8, 8.4, 4], 1.8, 'z', GR, .6); [[-1, 8, .95], [1, 8, .16], [-1, 31, .42], [1, 31, .72]].forEach(([s, z, t]) => { const x = x0 + s * 11.4, y = y0 - 3; cil('fija', [x, y, z], 10.4, .9, 'y', .3, .2); cil('fija', [x, y - 3.4, z], 8.8, 6, 'y', t, .3); cil('fija', [x, y - 6.8, z], 10.4, .9, 'y', .3, .2); cil('fija', [x, y - 7.5, z], 3.4, .9, 'y', CL, .3); cil('fija', [x, y - 8.1, z], 1.1, .5, 'y', OS, .1); }); }
+  for (const g of Object.values(grupos)) { g.bv = bufer(A, new Float32Array(g.v)); g.bi = bufer(X, new Uint16Array(g.i)); g.n = g.i.length; }
 
+  // ---- Recorrido real: contorno, relleno y saltos
+  const lh = M.alto / M.N, tramos = [], inicio = []; let pos = null, T = 0;
+  const pone = (k, tipo, pts, col, vel) => { const s = [0]; for (let i = 2; i < pts.length; i += 2) s.push(s[s.length - 1] + Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1])); const L = s[s.length - 1]; tramos.push({ k, tipo, pts, col, s, L, a: T, b: T += L / vel }); pos = pts.slice(-2); };
+  M.capas.forEach((is, k) => { inicio.push(T); for (const [c, col, rel] of is) { const p = c.map(v => v / 20); if (pos) pone(k, 0, [...pos, p[0], p[1]], '', 260); pone(k, 1, p, col, 92); for (const q of rel) { const z = q.map(v => v / 20); pone(k, 0, [...pos, z[0], z[1]], '', 320); pone(k, 2, z, '', 250); } } });
+  const punto = (q, d) => { let i = 1; while (i < q.s.length - 1 && q.s[i] < d) i++; const u = q.s[i] > q.s[i - 1] ? (d - q.s[i - 1]) / (q.s[i] - q.s[i - 1]) : 1, j = i * 2; return [q.pts[j - 2] + (q.pts[j] - q.pts[j - 2]) * u, q.pts[j - 1] + (q.pts[j + 1] - q.pts[j - 1]) * u]; };
+  // Todos los cordones en un solo búfer; cada tramo sabe dónde empieza
+  const cv_ = [], ci = []; for (const q of tramos) { if (!q.tipo) continue; q.i0 = ci.length; const n = q.s.length, z = (q.k + .5) * lh; for (let i = 0; i < n; i++) { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), tx = q.pts[b * 2] - q.pts[a * 2], ty = q.pts[b * 2 + 1] - q.pts[a * 2 + 1], c = q.tipo === 2 ? 2 : +q.col[Math.min(i, q.col.length - 1)]; for (const l of [-1, 1]) cv_.push(q.pts[i * 2], q.pts[i * 2 + 1], z, tx, ty, 0, l, q.s[i], c); if (i) { const e = cv_.length / 9; ci.push(e - 4, e - 3, e - 2, e - 3, e - 1, e - 2); } } q.in = ci.length - q.i0; }
+  const u32 = gl.getExtension('OES_element_index_uint'), bc = bufer(A, new Float32Array(cv_)), bci = bufer(X, new Uint32Array(ci)), tubo = gl.createBuffer(); if (!u32) return;
+  // La cama hace el movimiento lento (como en la A1) y el cabezal afina: así no tiembla
+  const DT = .05, ny = Math.ceil(T / DT) + 1, ys = new Float32Array(ny), suave = new Float32Array(ny); { let j = 0; for (let i = 0; i < ny; i++) { const tt = Math.min(T - 1e-4, i * DT); while (tramos[j].b <= tt) j++; const q = tramos[j]; ys[i] = punto(q, (tt - q.a) / (q.b - q.a) * q.L)[1]; } for (let i = 0; i < ny; i++) { let a = 0, b = 0; for (let k = -36; k <= 36; k++) { const w = Math.exp(-k * k / 288), x = ys[Math.max(0, Math.min(ny - 1, i + k))]; a += w * x; b += w; } suave[i] = a / b; } }
+  const camaY = t => { const f = Math.min(ny - 1.001, t / DT), i = Math.floor(f); return -(suave[i] + (suave[i + 1] - suave[i]) * (f - i)); };
+
+  const FIN = T, META = FIN + 3, ESPERA = 9, RITMO = 1.7, quieto = !siempre && matchMedia('(prefers-reduced-motion:reduce)').matches;
+  let t = inicio[malla ? 8 : 13], giro = -.44, marcha = !quieto, mano = false, visible = true, antes = 0, sucio = true;
+  const TI = .33, cb = Math.cos(TI), sb = Math.sin(TI), AN = ams ? 116 : 84, AL = 98, BASE = -20, CEN = ams ? 18.5 : 1.5; let W, S;
+  const mide = () => { const D = Math.min(2, devicePixelRatio || 1); W = caja.clientWidth; cv.width = W * D; cv.height = W * AL / AN * D; S = cv.width / AN; gl.viewport(0, 0, cv.width, cv.height); sucio = true; };
+  const pega = (b, pr, atr) => { gl.bindBuffer(A, b); let off = 0; const paso = atr.reduce((s, x) => s + x[2], 0); atr.forEach(([n, ty, by, no], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, ty, !!no, paso, off); off += by; }); for (let i = atr.length; i < 4; i++) gl.disableVertexAttribArray(i); };
+  const F = gl.FLOAT, MOR = [[4, gl.SHORT, 8], [3, gl.BYTE, 4, 1]], MAQ = [[3, F, 12], [3, F, 12], [3, F, 12], [1, F, 4]], CIN = [[3, F, 12], [3, F, 12], [3, F, 12]];
   function dibuja() {
-    const fin = t >= FIN, q = fin ? tramos[tramos.length - 1] : tramos.find(z => t < z.b), k = fin ? M.N : q.k, h = k * lh, d = fin ? q.L : (t - q.a) / (q.b - q.a) * q.L, [, nx, ny] = punto(q, d);
-    const sal = fin ? Math.min(1, (t - FIN) / 1.6) : 0, su = sal * sal * (3 - 2 * sal), zb = fin ? M.alto + su * 3.5 : h + lh, bx = nx * (1 - su), by = ny + (13 - ny) * su;
-    const [f, g] = ctx; for (const c of ctx) { c.setTransform(D, 0, 0, D, 0, 0); c.clearRect(0, 0, W, H); }
-    const PX = 27, PY = 15, ZT = 59; f.lineJoin = 'round';
-    // Cama y marco
-    linea(f, [[-PX, -PY, -2.6], [PX, -PY, -2.6], [PX, PY, -2.6], [-PX, PY, -2.6]], 1); f.fillStyle = PAP; f.fill(); f.strokeStyle = INK; f.lineWidth = 1.3; f.stroke();
-    linea(f, [[-24, -13, -.3], [24, -13, -.3], [24, 13, -.3], [-24, 13, -.3]], 1); f.fillStyle = INK; f.fill();
-    f.strokeStyle = 'rgba(240,240,238,.17)'; f.lineWidth = 1; for (let i = -18; i <= 18; i += 6) { linea(f, [[i, -13, -.3], [i, 13, -.3]]); f.stroke(); } for (let i = -6; i <= 6; i += 6) { linea(f, [[-24, i, -.3], [24, i, -.3]]); f.stroke(); }
-    for (const x of [-PX, PX]) viga(f, [x, PY, -2.6], [x, PY, ZT], 1.1);
-    viga(f, [-PX, PY, ZT], [PX, PY, ZT], 1.1);
-    // Pieza y alambre
-    const c = Math.cos(giro), s = Math.sin(giro), usa = (p) => { gl.useProgram(p.p); gl.uniform4f(p.u.g, c, s, cb, sb); gl.uniform4f(p.u.e, 2 / AN, 2 / AL, BASE + AL / 2, 0); gl.uniform1f(p.u.E, M.E); gl.uniform1f(p.u.h, fin ? 99 : h); };
-    gl.clearColor(0, 0, 0, 0); gl.colorMask(true, true, true, true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.enableVertexAttribArray(0);
-    usa(solido); const u = solido.u; gl.uniform1f(u.lh, lh); gl.uniform1f(u.k, k); gl.uniform1f(u.liso, fin ? 1 - su : 1); gl.uniform1f(u.paso, M.paso); gl.uniform1f(u.sg, (k - 1) % 2 ? 1 : -1);
-    gl.bindBuffer(A, bv); gl.vertexAttribPointer(0, 4, gl.SHORT, false, 12, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.BYTE, true, 12, 8); gl.bindBuffer(X, bi); gl.drawElements(gl.TRIANGLES, M.ni, gl.UNSIGNED_SHORT, 0); gl.disableVertexAttribArray(1);
-    if (!fin) { gl.clear(gl.DEPTH_BUFFER_BIT); usa(alambre); gl.uniform1f(alambre.u.a, .42); gl.bindBuffer(A, bg); gl.vertexAttribPointer(0, 4, gl.SHORT, false, 8, 0); gl.colorMask(false, false, false, false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2); gl.bindBuffer(X, bgf); gl.drawElements(gl.TRIANGLES, M.gf, gl.UNSIGNED_SHORT, 0); gl.disable(gl.POLYGON_OFFSET_FILL); gl.colorMask(true, true, true, true); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindBuffer(X, bge); gl.drawElements(gl.LINES, M.ge, gl.UNSIGNED_SHORT, 0); }
-    // Capa en curso: pared de la anterior, cordón nuevo y relleno
-    const an = lh * S * .92;
-    if (!fin) { for (const z of tramos) if (z.k === k - 1 && z.tipo === 1) cordon(g, z, z.L, h - lh * .35, an * .8);
-      for (const z of tramos) if (z.k === k && z.a <= t && z.tipo === 2) { const [, fx, fy] = punto(z, z === q ? d : z.L); linea(g, [[z.pts[0], z.pts[1], h + lh * .5], [fx, fy, h + lh * .5]]); g.lineCap = 'round'; g.lineWidth = an * .42; g.strokeStyle = '#55554f'; g.stroke(); }
-      for (const z of tramos) if (z.k === k && z.a <= t && z.tipo === 1) cordon(g, z, z === q ? d : z.L, h + lh * .5, an); }
-    // Puente, cabezal y boquilla
-    const zv = zb + 6.2; for (const x of [-PX, PX]) viga(x * giro > 0 ? f : g, [x, -PY, zv], [x, PY, zv], .7); viga(g, [-PX, by, zv], [PX, by, zv], 1.3);
-    const [px, py] = P(bx, by, zb), U = S; g.fillStyle = INK; const pol = (v) => { g.beginPath(); v.forEach(([a, b], i) => g[i ? 'lineTo' : 'moveTo'](px + a * U, py - b * U)); g.closePath(); g.fill(); };
-    pol([[-.28, 0], [.28, 0], [1.15, 1.5], [-1.15, 1.5]]); pol([[-1.9, 2], [1.9, 2], [2.4, 2.7], [2.4, 4.6], [-2.4, 4.6], [-2.4, 2.7]]);
-    g.fillStyle = PAP; g.strokeStyle = INK; g.lineWidth = 1.3; g.beginPath(); g.rect(px - 3.6 * U, py - 9 * U, 7.2 * U, 4.6 * U); g.fill(); g.stroke();
-    const [tx, ty] = P(PX, PY, ZT); g.beginPath(); g.moveTo(px, py - 9 * U); g.bezierCurveTo(px, py - 15 * U, tx - 12 * U, ty - 2 * U, tx, ty); g.stroke();
+    const fin = t >= FIN, q = fin ? tramos[tramos.length - 1] : tramos.find(z => t < z.b), k = fin ? M.N : q.k, h = k * lh, d = fin ? q.L : (t - q.a) / (q.b - q.a) * q.L, [nx, nyy] = punto(q, d), sal = fin ? Math.min(1, (t - FIN) / 1.6) : 0, su = sal * sal * (3 - 2 * sal);
+    const cy = camaY(Math.min(t, FIN - DT)) * (1 - su) - 4 * su, hx = nx * (1 - su) - 17 * su, hy = (nyy + camaY(Math.min(t, FIN - DT))) * (1 - su), hz = fin ? M.alto + su * 1.5 : h + lh;
+    const c = Math.cos(giro), s = Math.sin(giro), px = [2 / cv.width, 2 / cv.height], usa = (p, m = [0, 0, 0]) => { gl.useProgram(p.p); gl.uniform4f(p.u.g, c, s, cb, sb); gl.uniform4f(p.u.e, 2 / AN, 2 / AL, BASE + AL / 2, CEN); gl.uniform3f(p.u.m, ...m); return p.u; };
+    gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.disable(gl.CULL_FACE);
+    const linea = estilo !== 'solida', by = CY - 7.4, zv = hz + 9;
+    const maq = L => { for (const [n, m, e] of L) { const g = grupos[n], u = usa(maquina, m); gl.uniform3f(u.k, 1, e || 1, 1); gl.uniform2f(u.px, ...px); gl.uniform1f(u.lin, estilo === 'linea' ? 2 : 0); pega(g.bv, maquina, MAQ); gl.bindBuffer(X, g.bi); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.uniform1f(u.bor, 0); gl.drawElements(gl.TRIANGLES, g.n, gl.UNSIGNED_SHORT, 0); if (linea) { gl.cullFace(gl.FRONT); gl.uniform1f(u.bor, Math.max(1.5, cv.width / 560)); gl.drawElements(gl.TRIANGLES, g.n, gl.UNSIGNED_SHORT, 0); } gl.disable(gl.CULL_FACE); } };
+    const quietas = [['fija', [0, 0, 0]], ['cama', [0, cy, 0]]], moviles = [['puente', [0, 0, zv]], ['cabeza', [hx, hy, hz]], ['brazo', [hx, hy + 2.6, zv], Math.max(.4, by - hy - 2.2)]]; maq(quietas);
+    // Morphy
+    const PO = [0, cy, 0], morphy = () => { const u = usa(solido, PO); gl.uniform1f(u.E, M.E); gl.uniform1f(u.h, fin ? 99 : h); gl.uniform1f(u.lh, lh); gl.uniform1f(u.k, k); gl.uniform1f(u.liso, fin ? 1 - su : 1); gl.uniform1f(u.paso, M.paso); gl.uniform1f(u.sg, (k - 1) % 2 ? 1 : -1); pega(bv, solido, MOR); gl.bindBuffer(X, bi); gl.drawElements(gl.TRIANGLES, M.ni, gl.UNSIGNED_SHORT, 0); }; morphy();
+    if (!fin) {
+      const u = usa(cinta, PO); gl.uniform2f(u.px, ...px); pega(bc, cinta, CIN); gl.bindBuffer(X, bci); const tira = (z, an, b, bz, kk) => { gl.uniform1f(u.an, an); gl.uniform1f(u.a, -1); gl.uniform1f(u.b, b); gl.uniform1f(u.bz, bz); gl.uniform1f(u.k, kk); gl.drawElements(gl.TRIANGLES, z.in, gl.UNSIGNED_INT, z.i0 * 4); };
+      for (const z of tramos) { if (z.k === k - 1 && z.tipo === 1) tira(z, lh * S * .4, 1e4, .006, .97); if (z.k === k && z.tipo && z.a <= t) tira(z, lh * S * (z.tipo === 1 ? .56 : .22), z === q ? d : 1e4, z.tipo === 1 ? .012 : .009, 1); }
+      if (malla) {
+      const w = usa(alambre, PO); gl.uniform1f(w.E, M.E); gl.uniform1f(w.h, h); gl.uniform1f(w.a, .4); pega(bg, alambre, [[4, gl.SHORT, 8]]); gl.vertexAttrib3f(1, 0, 0, 1); gl.colorMask(false, false, false, false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2); gl.bindBuffer(X, bgf); gl.drawElements(gl.TRIANGLES, M.gf, gl.UNSIGNED_SHORT, 0); gl.disable(gl.POLYGON_OFFSET_FILL); gl.colorMask(true, true, true, true); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindBuffer(X, bge); gl.drawElements(gl.LINES, M.ge, gl.UNSIGNED_SHORT, 0); gl.disable(gl.BLEND);
+      gl.clear(gl.DEPTH_BUFFER_BIT); gl.colorMask(false, false, false, false); maq(quietas); morphy(); gl.colorMask(true, true, true, true);
+      }
+    }
+    maq(moviles);
+    // Tubo de filamento y cable
+    const v = [], ix = [], hilo = (P, col, e = v.length / 9) => { const n = 40; for (let i = 0; i <= n; i++) { const u = i / n, w = 1 - u, B = [w * w * w, 3 * w * w * u, 3 * w * u * u, u * u * u], D = [-3 * w * w, 3 * w * w - 6 * w * u, 6 * w * u - 3 * u * u, 3 * u * u], p = [0, 1, 2].map(a => B.reduce((s, b, j) => s + b * P[j][a], 0)), tg = [0, 1, 2].map(a => D.reduce((s, b, j) => s + b * P[j][a], 0)); for (const l of [-1, 1]) v.push(...p, ...tg, l, 0, col); if (i) { const z = e + i * 2; ix.push(z - 2, z - 1, z, z - 1, z + 1, z); } } };
+    const fx = ams ? 55 : CX + 5, fy = ams ? 7 : CY - 4, fz = ams ? 49 : zv + 4, alto = Math.max(hz + 15, fz) + 13; hilo([[hx + 1.9, hy + 1.4, hz + 15], [hx + 3, hy + 1.4, alto], [fx, fy, alto], [fx, fy, fz]], 3); hilo([[CX + 6.4, CY - 1, zv - 3.6], [CX + 8, CY, zv * .55], [CX + 12, CY + 2, -4], [CX + 2, CY + 3, -7]], 3);
+    { const u = usa(cinta); gl.uniform2f(u.px, ...px); gl.uniform1f(u.a, -1); gl.uniform1f(u.b, 1); gl.uniform1f(u.k, 1); gl.uniform1f(u.an, Math.max(1.1, .32 * S)); gl.uniform1f(u.bz, 0); gl.bindBuffer(A, tubo); gl.bufferData(A, new Float32Array(v), gl.DYNAMIC_DRAW); pega(tubo, cinta, CIN); const e = gl.createBuffer(); gl.bindBuffer(X, e); gl.bufferData(X, new Uint16Array(ix), gl.DYNAMIC_DRAW); gl.drawElements(gl.TRIANGLES, ix.length, gl.UNSIGNED_SHORT, 0); gl.deleteBuffer(e); }
   }
-  function paso(n) { const dt = Math.min(.05, (n - antes) / 1000 || 0); antes = n; if (marcha && !mano) { t += dt * RITMO; if (t > FIN + ESPERA) { t = 0; if (quieto) { t = FIN + 2; marcha = false; } } } if (visible && (marcha || sucio)) { dibuja(); sucio = false; if (!mano) barra.value = Math.min(1, t / META) * 1000; barra.style.setProperty("--v", barra.value / 10 + "%"); } requestAnimationFrame(paso); }
-  // Control de avance: sirve con dedo, ratón o teclado; al soltar sigue imprimiendo desde ahí.
-  const barra = document.createElement('input'); let mano = false; Object.assign(barra, { type: 'range', min: 0, max: 1000, className: 'avance' }); barra.setAttribute('aria-label', 'Avance de la impresión');
-  barra.addEventListener('input', () => { t = Math.min(META, barra.value / 1000 * META); sucio = true; });
-  barra.addEventListener('pointerdown', () => { mano = true; }); for (const x of ['pointerup', 'pointercancel', 'touchend', 'change']) barra.addEventListener(x, () => { mano = false; });
-  // Arrastrar de lado gira la impresora
-  let ax = null; caja.addEventListener('pointerdown', e => { ax = e.clientX; try { caja.setPointerCapture(e.pointerId); } catch { /* puntero ya suelto */ } }); caja.addEventListener('pointermove', e => { if (ax === null) return; giro = Math.max(-.75, Math.min(.75, giro + (e.clientX - ax) / 260)); ax = e.clientX; sucio = true; }); for (const x of ['pointerup', 'pointercancel']) caja.addEventListener(x, () => { ax = null; });
-  caja.replaceChildren(cf, cg, cs); caja.classList.add('viva'); caja.setAttribute('role', 'img'); caja.setAttribute('aria-label', 'Morphy imprimiéndose en 3D, capa por capa'); mide(); new ResizeObserver(mide).observe(caja);
-  new IntersectionObserver(e => { visible = e[0].isIntersecting; sucio = true; }).observe(caja);
-  caja.after(barra);
-  if (quieto) { t = inicio[18] + (inicio[19] - inicio[18]) * .3; const b = document.createElement('button'); b.className = 'b v imprimir'; b.textContent = 'Imprimir'; b.onclick = () => { marcha = true; t = t >= FIN ? 0 : t; b.remove(); }; barra.after(b); }
-  window.__morphy = { ir: (x) => { t = x; sucio = true; marcha = false; }, inicio, FIN, gira: (x) => { giro = x; sucio = true; } };
-  requestAnimationFrame(paso);
-})();
+  const barra = document.createElement('input'); Object.assign(barra, { type: 'range', min: 0, max: 1000, className: 'avance' }); barra.setAttribute('aria-label', 'Avance de la impresión');
+  function paso(n) { const dt = Math.min(.05, (n - antes) / 1000 || 0); antes = n; if (marcha && !mano) { t += dt * RITMO; if (t > FIN + ESPERA) { t = 0; if (quieto) { t = META; marcha = false; } } } if (visible && (marcha || sucio)) { dibuja(); sucio = false; if (!mano) barra.value = Math.min(1, t / META) * 1000; barra.style.setProperty('--v', barra.value / 10 + '%'); } requestAnimationFrame(paso); }
+  barra.addEventListener('input', () => { t = Math.min(META, barra.value / 1000 * META); sucio = true; }); barra.addEventListener('pointerdown', () => { mano = true; }); for (const x of ['pointerup', 'pointercancel', 'touchend', 'change']) barra.addEventListener(x, () => { mano = false; });
+  let ax = null; caja.addEventListener('pointerdown', e => { ax = e.clientX; try { caja.setPointerCapture(e.pointerId); } catch { /* puntero ya suelto */ } }); caja.addEventListener('pointermove', e => { if (ax === null) return; giro = Math.max(-.8, Math.min(.8, giro + (e.clientX - ax) / 260)); ax = e.clientX; sucio = true; }); for (const x of ['pointerup', 'pointercancel']) caja.addEventListener(x, () => { ax = null; });
+  caja.replaceChildren(cv); caja.style.aspectRatio = AN + '/' + AL; caja.classList.add('viva'); caja.setAttribute('role', 'img'); caja.setAttribute('aria-label', 'Morphy imprimiéndose en 3D, capa por capa'); caja.after(barra); mide(); new ResizeObserver(mide).observe(caja); new IntersectionObserver(e => { visible = e[0].isIntersecting; sucio = true; }).observe(caja);
+  if (quieto) { t = inicio[18]; const b = document.createElement('button'); b.className = 'b v imprimir'; b.textContent = 'Imprimir'; b.onclick = () => { marcha = true; t = t >= FIN ? 0 : t; b.remove(); }; barra.after(b); }
+  requestAnimationFrame(paso); return { ir: x => { t = x; marcha = false; sucio = true; }, gira: x => { giro = x; sucio = true; }, inicio, FIN };
+};
+
+(async () => { const caja = document.querySelector('.trans'), url = new URL('assets/morphy.bin', document.currentScript?.src || document.baseURI); if (!caja) return; const r = await fetch(url); if (r.ok) window.montarImpresora(caja, await r.arrayBuffer(), { estilo: 'linea', malla: false }); })();
