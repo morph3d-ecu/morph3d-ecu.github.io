@@ -29,8 +29,8 @@
   const pone = (k, tipo, pts, col, vel) => { const s = [0]; for (let i = 2; i < pts.length; i += 2) s.push(s[s.length - 1] + Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1])); const L = s[s.length - 1], dur = L / vel; tramos.push({ k, tipo, pts, col, s, L, a: T, b: T += dur }); pos = pts.slice(-2); };
   const inicio = [];
   M.capas.forEach((islas, k) => { inicio.push(T); for (const [c, col, rel] of islas) { const p = c.map(v => v / 20); if (pos) pone(k, 0, [...pos, p[0], p[1]], '', 260); pone(k, 1, p, col, 92); for (const q of rel) { const z = q.map(v => v / 20); pone(k, 0, [...pos, z[0], z[1]], '', 320); pone(k, 2, z, '', 250); } } });
-  const FIN = T, ESPERA = 6, quieto = matchMedia('(prefers-reduced-motion:reduce)').matches;
-  let t = inicio[11], giro = -.42, marcha = !quieto, visible = true, antes = 0, sucio = true;
+  const FIN = T, META = FIN + 3, ESPERA = 9, RITMO = 1.7, quieto = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  let t = inicio[8], giro = -.42, marcha = !quieto, visible = true, antes = 0, sucio = true;
   const TI = .4, cb = Math.cos(TI), sb = Math.sin(TI), AN = 66, AL = 80, BASE = -13.4; let W, H, D, S;
   const mide = () => { D = Math.min(2, devicePixelRatio || 1); W = caja.clientWidth; H = W * AL / AN; S = W / AN; for (const c of [cf, cg, cs]) { c.width = W * D; c.height = H * D; } gl.viewport(0, 0, cg.width, cg.height); sucio = true; };
   const P = (x, y, z) => { const c = Math.cos(giro), s = Math.sin(giro); return [(x * c - y * s + AN / 2) * S, H - (z * cb + (x * s + y * c) * sb - BASE) * S]; };
@@ -70,12 +70,17 @@
     g.fillStyle = PAP; g.strokeStyle = INK; g.lineWidth = 1.3; g.beginPath(); g.rect(px - 3.6 * U, py - 9 * U, 7.2 * U, 4.6 * U); g.fill(); g.stroke();
     const [tx, ty] = P(PX, PY, ZT); g.beginPath(); g.moveTo(px, py - 9 * U); g.bezierCurveTo(px, py - 15 * U, tx - 12 * U, ty - 2 * U, tx, ty); g.stroke();
   }
-  function paso(n) { const dt = Math.min(.05, (n - antes) / 1000 || 0); antes = n; if (marcha) { t += dt; if (t > FIN + ESPERA) { t = 0; if (quieto) { t = FIN + 2; marcha = false; } } } if (visible && (marcha || sucio)) { dibuja(); sucio = false; } requestAnimationFrame(paso); }
+  function paso(n) { const dt = Math.min(.05, (n - antes) / 1000 || 0); antes = n; if (marcha && !mano) { t += dt * RITMO; if (t > FIN + ESPERA) { t = 0; if (quieto) { t = FIN + 2; marcha = false; } } } if (visible && (marcha || sucio)) { dibuja(); sucio = false; if (!mano) barra.value = Math.min(1, t / META) * 1000; barra.style.setProperty("--v", barra.value / 10 + "%"); } requestAnimationFrame(paso); }
+  // Control de avance: sirve con dedo, ratón o teclado; al soltar sigue imprimiendo desde ahí.
+  const barra = document.createElement('input'); let mano = false; Object.assign(barra, { type: 'range', min: 0, max: 1000, className: 'avance' }); barra.setAttribute('aria-label', 'Avance de la impresión');
+  barra.addEventListener('input', () => { t = Math.min(META, barra.value / 1000 * META); sucio = true; });
+  barra.addEventListener('pointerdown', () => { mano = true; }); for (const x of ['pointerup', 'pointercancel', 'touchend', 'change']) barra.addEventListener(x, () => { mano = false; });
   // Arrastrar de lado gira la impresora
-  let ax = null; caja.addEventListener('pointerdown', e => { ax = e.clientX; caja.setPointerCapture(e.pointerId); }); caja.addEventListener('pointermove', e => { if (ax === null) return; giro = Math.max(-.75, Math.min(.75, giro + (e.clientX - ax) / 260)); ax = e.clientX; sucio = true; }); for (const x of ['pointerup', 'pointercancel']) caja.addEventListener(x, () => { ax = null; });
+  let ax = null; caja.addEventListener('pointerdown', e => { ax = e.clientX; try { caja.setPointerCapture(e.pointerId); } catch { /* puntero ya suelto */ } }); caja.addEventListener('pointermove', e => { if (ax === null) return; giro = Math.max(-.75, Math.min(.75, giro + (e.clientX - ax) / 260)); ax = e.clientX; sucio = true; }); for (const x of ['pointerup', 'pointercancel']) caja.addEventListener(x, () => { ax = null; });
   caja.replaceChildren(cf, cg, cs); caja.classList.add('viva'); caja.setAttribute('role', 'img'); caja.setAttribute('aria-label', 'Morphy imprimiéndose en 3D, capa por capa'); mide(); new ResizeObserver(mide).observe(caja);
   new IntersectionObserver(e => { visible = e[0].isIntersecting; sucio = true; }).observe(caja);
-  if (quieto) { t = inicio[18] + (inicio[19] - inicio[18]) * .3; const b = document.createElement('button'); b.className = 'b v imprimir'; b.textContent = 'Imprimir'; b.onclick = () => { marcha = true; t = t >= FIN ? 0 : t; b.remove(); }; caja.after(b); }
+  caja.after(barra);
+  if (quieto) { t = inicio[18] + (inicio[19] - inicio[18]) * .3; const b = document.createElement('button'); b.className = 'b v imprimir'; b.textContent = 'Imprimir'; b.onclick = () => { marcha = true; t = t >= FIN ? 0 : t; b.remove(); }; barra.after(b); }
   window.__morphy = { ir: (x) => { t = x; sucio = true; marcha = false; }, inicio, FIN, gira: (x) => { giro = x; sucio = true; } };
   requestAnimationFrame(paso);
 })();
