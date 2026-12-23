@@ -17,11 +17,11 @@ h1{font-size:clamp(44px,6.6vw,84px)}h2{font-size:clamp(30px,4vw,46px)}h3{margin:
 .portada{position:relative;overflow:hidden}.portada>.malla{right:0;top:0;height:100%;width:62%;opacity:.34}
 .portada .c{display:grid;grid-template-columns:1.12fr .88fr;gap:40px;align-items:center;padding:56px 0 64px}
 .portada p{margin:26px 0 32px;font-size:19px;max-width:30ch}.portada p::before{content:"";display:block;width:64px;height:3px;background:var(--tinta);margin-bottom:26px}
-.trans{position:relative;--x:50%;max-width:430px;margin:auto;width:100%;touch-action:pan-y}
-.trans img{width:100%}.trans .m{position:absolute;inset:0;height:100%;clip-path:inset(0 calc(100% - var(--x)) 0 0)}.trans .p{clip-path:inset(0 0 0 var(--x))}
-.trans i{position:absolute;top:-2%;bottom:-2%;left:var(--x);width:1.5px;background:var(--tinta)}
-.trans i::after{content:"";position:absolute;left:50%;top:97%;width:22px;height:25px;transform:translate(-50%,-50%);background:var(--tinta);clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
-.trans input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize}.trans:focus-within{outline:2px solid var(--tinta);outline-offset:14px}
+.trans{position:relative;--y:70%;--n:50%;max-width:430px;margin:auto;width:100%;touch-action:pan-y;cursor:ns-resize;user-select:none}
+.trans img{width:100%;pointer-events:none}.trans .m{position:absolute;inset:0;height:100%;clip-path:inset(0 0 var(--y) 0)}.trans .p{clip-path:inset(calc(100% - var(--y)) 0 0 0)}
+.trans i{position:absolute;left:-4%;right:-4%;bottom:var(--y);height:1.5px;background:var(--tinta)}
+.trans i::after{content:"";position:absolute;left:var(--n);bottom:1px;width:30px;height:46px;margin-left:-15px;background:var(--tinta);clip-path:polygon(0 0,100% 0,100% 56%,82% 68%,18% 68%,0 56%,0 0,20% 74%,80% 74%,56% 100%,44% 100%,20% 74%)}
+.trans input{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}.trans:focus-within{outline:2px solid var(--tinta);outline-offset:18px}
 section{padding:0 0 92px}section>.c{border-top:1.5px solid var(--tinta);padding-top:30px}
 .cab{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:end;margin-bottom:44px}.cab p{color:var(--gris);max-width:46ch}
 .fases{display:grid;grid-template-columns:repeat(3,1fr);list-style:none;margin:0;padding:0}
