@@ -1,4 +1,4 @@
-// Morphy imprimiéndose en una impresora de cama móvil (proporciones de la A1), toda en 3D sólido.
+// Morphi imprimiéndose en una impresora de cama móvil (proporciones de la A1), toda en 3D sólido.
 window.montarImpresora = (caja, buf, { estilo = 'solida', ams = false, siempre = false, malla = true } = {}) => {
   const cv = document.createElement('canvas'), gl = cv.getContext('webgl', { alpha: true, antialias: true }); if (!gl) return;
   const nj = new DataView(buf).getUint32(0, true), M = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, nj))); let o = 4 + nj;
@@ -89,14 +89,14 @@ window.montarImpresora = (caja, buf, { estilo = 'solida', ams = false, siempre =
     const linea = estilo !== 'solida', zv = hz + 9;
     const maq = L => { for (const [n, m, e] of L) { const g = grupos[n], u = usa(maquina, m); gl.uniform3f(u.k, 1, e || 1, 1); gl.uniform2f(u.px, ...px); gl.uniform1f(u.lin, estilo === 'linea' ? 2 : 0); pega(g.bv, maquina, MAQ); gl.bindBuffer(X, g.bi); gl.enable(gl.CULL_FACE); gl.cullFace(gl.BACK); gl.uniform1f(u.bor, 0); gl.drawElements(gl.TRIANGLES, g.n, gl.UNSIGNED_SHORT, 0); if (linea) { gl.cullFace(gl.FRONT); gl.uniform1f(u.bor, Math.max(1.5, cv.width / 560)); gl.drawElements(gl.TRIANGLES, g.n, gl.UNSIGNED_SHORT, 0); } gl.disable(gl.CULL_FACE); } };
     const quietas = [['fija', [0, 0, 0]], ['cama', [0, cy, 0]]], moviles = [['puente', [0, 0, zv]], ['cabeza', [hx, hy, hz]]]; maq(quietas);
-    // Morphy
-    const PO = [0, cy, 0], morphy = () => { const u = usa(solido, PO); gl.uniform1f(u.E, M.E); gl.uniform1f(u.h, fin ? 99 : h); gl.uniform1f(u.lh, lh); gl.uniform1f(u.k, k); gl.uniform1f(u.liso, fin ? 1 - su : 1); gl.uniform1f(u.paso, M.paso); pega(bv, solido, MOR); gl.bindBuffer(X, bi); gl.drawElements(gl.TRIANGLES, M.ni, gl.UNSIGNED_SHORT, 0); }; morphy();
+    // Morphi
+    const PO = [0, cy, 0], morphi = () => { const u = usa(solido, PO); gl.uniform1f(u.E, M.E); gl.uniform1f(u.h, fin ? 99 : h); gl.uniform1f(u.lh, lh); gl.uniform1f(u.k, k); gl.uniform1f(u.liso, fin ? 1 - su : 1); gl.uniform1f(u.paso, M.paso); pega(bv, solido, MOR); gl.bindBuffer(X, bi); gl.drawElements(gl.TRIANGLES, M.ni, gl.UNSIGNED_SHORT, 0); }; morphi();
     if (!fin) {
       const u = usa(cinta, PO); gl.uniform2f(u.px, ...px); pega(bc, cinta, CIN); gl.bindBuffer(X, bci); const tira = (z, an, b, bz, kk) => { gl.uniform1f(u.an, an); gl.uniform1f(u.a, -1); gl.uniform1f(u.b, b); gl.uniform1f(u.bz, bz); gl.uniform1f(u.k, kk); gl.drawElements(gl.TRIANGLES, z.in, gl.UNSIGNED_INT, z.i0 * 4); };
       for (const z of tramos) { if (z.k === k - 1 && z.tipo === 1) tira(z, lh * S * .4, 1e4, .006, .97); if (z.k === k && z.tipo && z.a <= t) tira(z, lh * S * (z.tipo === 1 ? .56 : .22), z === q ? d : 1e4, z.tipo === 1 ? .012 : .009, 1); }
       if (malla) {
       const w = usa(alambre, PO); gl.uniform1f(w.E, M.E); gl.uniform1f(w.h, h); gl.uniform1f(w.a, .4); pega(bg, alambre, [[4, gl.SHORT, 8]]); gl.vertexAttrib3f(1, 0, 0, 1); gl.colorMask(false, false, false, false); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2); gl.bindBuffer(X, bgf); gl.drawElements(gl.TRIANGLES, M.gf, gl.UNSIGNED_SHORT, 0); gl.disable(gl.POLYGON_OFFSET_FILL); gl.colorMask(true, true, true, true); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.bindBuffer(X, bge); gl.drawElements(gl.LINES, M.ge, gl.UNSIGNED_SHORT, 0); gl.disable(gl.BLEND);
-      gl.clear(gl.DEPTH_BUFFER_BIT); gl.colorMask(false, false, false, false); maq(quietas); morphy(); gl.colorMask(true, true, true, true);
+      gl.clear(gl.DEPTH_BUFFER_BIT); gl.colorMask(false, false, false, false); maq(quietas); morphi(); gl.colorMask(true, true, true, true);
       }
     }
     maq(moviles);
@@ -109,9 +109,9 @@ window.montarImpresora = (caja, buf, { estilo = 'solida', ams = false, siempre =
   function paso(n) { const dt = Math.min(.05, (n - antes) / 1000 || 0); antes = n; if (marcha && !mano) { t += dt * RITMO; if (t > FIN + ESPERA) { t = 0; if (quieto) { t = META; marcha = false; } } } if (visible && (marcha || sucio)) { dibuja(); sucio = false; if (!mano) barra.value = Math.min(1, t / META) * 1000; barra.style.setProperty('--v', barra.value / 10 + '%'); } requestAnimationFrame(paso); }
   barra.addEventListener('input', () => { t = Math.min(META, barra.value / 1000 * META); sucio = true; }); barra.addEventListener('pointerdown', () => { mano = true; }); for (const x of ['pointerup', 'pointercancel', 'touchend', 'change']) barra.addEventListener(x, () => { mano = false; });
   let ax = null; caja.addEventListener('pointerdown', e => { ax = e.clientX; try { caja.setPointerCapture(e.pointerId); } catch { /* puntero ya suelto */ } }); caja.addEventListener('pointermove', e => { if (ax === null) return; giro = Math.max(-.8, Math.min(.8, giro + (e.clientX - ax) / 260)); ax = e.clientX; sucio = true; }); for (const x of ['pointerup', 'pointercancel']) caja.addEventListener(x, () => { ax = null; });
-  caja.replaceChildren(cv); caja.style.aspectRatio = AN + '/' + AL; caja.classList.add('viva'); caja.setAttribute('role', 'img'); caja.setAttribute('aria-label', 'Morphy imprimiéndose en 3D, capa por capa'); caja.after(barra); mide(); new ResizeObserver(mide).observe(caja); new IntersectionObserver(e => { visible = e[0].isIntersecting; sucio = true; }).observe(caja);
+  caja.replaceChildren(cv); caja.style.aspectRatio = AN + '/' + AL; caja.classList.add('viva'); caja.setAttribute('role', 'img'); caja.setAttribute('aria-label', 'Morphi imprimiéndose en 3D, capa por capa'); caja.after(barra); mide(); new ResizeObserver(mide).observe(caja); new IntersectionObserver(e => { visible = e[0].isIntersecting; sucio = true; }).observe(caja);
   if (quieto) { t = inicio[18]; const b = document.createElement('button'); b.className = 'b v imprimir'; b.textContent = 'Imprimir'; b.onclick = () => { marcha = true; t = t >= FIN ? 0 : t; b.remove(); }; barra.after(b); }
   requestAnimationFrame(paso); return { ir: x => { t = x; marcha = false; sucio = true; }, gira: x => { giro = x; sucio = true; }, inicio, FIN, RITMO, pose };
 };
 
-(async () => { const caja = document.querySelector('.trans'), url = new URL('assets/morphy.bin?v=2', document.currentScript?.src || document.baseURI); if (!caja) return; const r = await fetch(url); if (r.ok) window.montarImpresora(caja, await r.arrayBuffer(), { estilo: 'linea', malla: false }); })();
+(async () => { const caja = document.querySelector('.trans'), url = new URL('assets/morphi.bin?v=2', document.currentScript?.src || document.baseURI); if (!caja) return; const r = await fetch(url); if (r.ok) window.montarImpresora(caja, await r.arrayBuffer(), { estilo: 'linea', malla: false }); })();
